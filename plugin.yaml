@@ -1,0 +1,9 @@
+name: vercel-token-pass
+version: 1.0.0
+description: Vercel Token Pass monthly usage and projected end-of-cycle percentage in the Hermes desktop status bar, plus a page.
+license: MIT
+homepage: https://github.com/smhc/hermes-vercel-token-pass
+tags: [vercel, ai-gateway, usage, token-pass]
+requires_hermes: ">=1.1.0"
+requires_env:
+  - HERMES_VERCEL_API_KEY
