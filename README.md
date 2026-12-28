@@ -5,7 +5,7 @@ A Hermes Agent plugin that shows your **Vercel AI Gateway Token Pass** usage —
 - **Status-bar chip:** `VTP 6.7% → 36%` — % of the monthly Token Pass grant used, then the projected end-of-cycle % at the current pace.
 - **Page** (sidebar entry *Vercel Token Pass*, or the command palette): used / projected / cycle elapsed / 5-hour window, with a projection chart.
 
-Screenshot: the page shows *Used this cycle*, *Projected at reset*, *Cycle elapsed*, *5-hour window* cards and a chart of measured % with a dashed projection to the reset.
+The page shows *Used this cycle*, *Projected at reset*, *Cycle elapsed* and *5-hour window* cards, plus a chart of measured % with a dashed projection line to the reset.
 
 ## What it reads
 
