@@ -4,7 +4,7 @@ Proxies GET https://ai-gateway.vercel.sh/v1/credits (Bearer API key) and
 adds the monthly percentage plus a linear projection to the reset date.
 
 The key is AI_GATEWAY_API_KEY (the variable the Hermes ai-gateway provider
-uses), with HERMES_VERCEL_API_KEY still read as a fallback.
+uses).
 
 Which number is "used": total_used / token_pass.granted — the figure
 Vercel's Token Pass tab shows. token_pass.remaining is NOT the monthly
@@ -40,23 +40,20 @@ SAMPLE_KEEP = 3000
 router = APIRouter()
 
 
-KEY_ENV_VARS = ("AI_GATEWAY_API_KEY", "HERMES_VERCEL_API_KEY")
+KEY_ENV_VAR = "AI_GATEWAY_API_KEY"
 
 
 def _api_key() -> str | None:
-    """The Vercel AI Gateway key: AI_GATEWAY_API_KEY, else HERMES_VERCEL_API_KEY."""
+    """The Vercel AI Gateway key from AI_GATEWAY_API_KEY."""
     try:
         from agent.secret_scope import UnscopedSecretError, get_secret
     except ImportError:
         return None
-    for name in KEY_ENV_VARS:
-        try:
-            value = get_secret(name)
-        except UnscopedSecretError:
-            continue
-        if value and value.strip():
-            return value.strip()
-    return None
+    try:
+        value = get_secret(KEY_ENV_VAR)
+    except UnscopedSecretError:
+        return None
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _data_dir() -> Path:
@@ -191,7 +188,7 @@ async def usage() -> dict:
     key = _api_key()
     if not key:
         return {"ok": False, "error": "no-key",
-                "detail": "No AI_GATEWAY_API_KEY (or HERMES_VERCEL_API_KEY) in this profile's .env"}
+                "detail": "No AI_GATEWAY_API_KEY in this profile's .env"}
 
     def _call() -> dict:
         import httpx

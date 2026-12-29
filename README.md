@@ -26,7 +26,7 @@ hermes plugins install smhc/hermes-vercel-token-pass
 hermes plugins enable vercel-token-pass
 ```
 
-The installer prompts for the missing `requires_env` value — the key the Hermes `ai-gateway` provider already uses (`AI_GATEWAY_API_KEY`). If you set the older alias `HERMES_VERCEL_API_KEY` instead, the plugin reads that too.
+The installer prompts for the missing `requires_env` value — the key the Hermes `ai-gateway` provider already uses (`AI_GATEWAY_API_KEY`).
 
 ```
 AI_GATEWAY_API_KEY=...
@@ -53,7 +53,7 @@ vercel-token-pass/
 
 - **Network:** `GET https://ai-gateway.vercel.sh/v1/credits` (Authorization: Bearer `AI_GATEWAY_API_KEY`) — the only outbound call.
 - **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, total_used_usd]` samples, appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection.
-- **Credentials:** read server-side via `agent.secret_scope.get_secret("AI_GATEWAY_API_KEY")` (falling back to `HERMES_VERCEL_API_KEY`); the key never reaches the browser.
+- **Credentials:** read server-side via `agent.secret_scope.get_secret("AI_GATEWAY_API_KEY")`; the key never reaches the browser.
 - No telemetry, no background processes, no shell commands, no other network calls.
 
 ## Notes

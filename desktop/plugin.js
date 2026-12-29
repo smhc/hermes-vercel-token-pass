@@ -6,8 +6,8 @@
  * Page: numbers, projection chart, 5-hour window.
  *
  * Data comes from the plugin's Python half (`/api/plugins/vercel-token-pass/usage`),
- * which reads AI_GATEWAY_API_KEY (fallback: HERMES_VERCEL_API_KEY) through the
- * profile secret scope and calls https://ai-gateway.vercel.sh/v1/credits.
+ * which reads AI_GATEWAY_API_KEY through the profile secret scope and calls
+ * https://ai-gateway.vercel.sh/v1/credits.
  */
 import {
   cn, haptic, host, queryClient, Tip, useQuery,
