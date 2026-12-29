@@ -1,13 +1,18 @@
 """Vercel Token Pass usage — dashboard API half.
 
-Proxies GET https://ai-gateway.vercel.sh/v1/credits (Bearer
-HERMES_VERCEL_API_KEY) and adds the monthly percentage plus a linear
-projection to the reset date.
+Proxies GET https://ai-gateway.vercel.sh/v1/credits (Bearer API key) and
+adds the monthly percentage plus a linear projection to the reset date.
+
+The key is AI_GATEWAY_API_KEY (the variable the Hermes ai-gateway provider
+uses), with HERMES_VERCEL_API_KEY still read as a fallback.
 
 Which number is "used": total_used / token_pass.granted — the figure
 Vercel's Token Pass tab shows. token_pass.remaining is NOT the monthly
 meter: it carries an offset against total_used and can disagree with the
 dashboard by a wide margin (seen: dashboard 5%, remaining implied under 1%).
+The REST API docs do not list `granted`: when it is absent the monthly
+grant is derived from token_pass.window.limit (documented as 20% of the
+monthly grant → limit * 5).
 
 Projection: used_pct / elapsed fraction of the billing cycle, where the
 cycle runs from (resets_at minus one calendar month) to resets_at.
@@ -35,15 +40,23 @@ SAMPLE_KEEP = 3000
 router = APIRouter()
 
 
+KEY_ENV_VARS = ("AI_GATEWAY_API_KEY", "HERMES_VERCEL_API_KEY")
+
+
 def _api_key() -> str | None:
+    """The Vercel AI Gateway key: AI_GATEWAY_API_KEY, else HERMES_VERCEL_API_KEY."""
     try:
         from agent.secret_scope import UnscopedSecretError, get_secret
     except ImportError:
         return None
-    try:
-        return get_secret("HERMES_VERCEL_API_KEY") or None
-    except UnscopedSecretError:
-        return None
+    for name in KEY_ENV_VARS:
+        try:
+            value = get_secret(name)
+        except UnscopedSecretError:
+            continue
+        if value and value.strip():
+            return value.strip()
+    return None
 
 
 def _data_dir() -> Path:
@@ -105,7 +118,12 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
     if not isinstance(tp, dict):
         return {"ok": False, "error": "no-token-pass", "detail": "This team has no active Token Pass"}
 
+    win = tp.get("window") if isinstance(tp.get("window"), dict) else {}
     granted = _num(tp.get("granted"))
+    if not granted:
+        # The REST API docs don't list `granted`; window.limit is documented as 20% of the grant.
+        w_limit = _num(win.get("limit"))
+        granted = w_limit * 5 if w_limit else None
     used = _num(d.get("total_used"))
     if not granted or used is None:
         return {"ok": False, "error": "no-data", "detail": "unexpected /v1/credits response"}
@@ -137,8 +155,7 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
                 hit = start + dt.timedelta(seconds=span * 100.0 / used_pct)
                 out["projected_hit"] = hit.isoformat()
 
-    win = tp.get("window")
-    if isinstance(win, dict):
+    if win:
         w_used = _num(win.get("used"))
         w_limit = _num(win.get("limit"))
         if w_used is not None and w_limit:
@@ -174,7 +191,7 @@ async def usage() -> dict:
     key = _api_key()
     if not key:
         return {"ok": False, "error": "no-key",
-                "detail": "No HERMES_VERCEL_API_KEY in this profile's .env"}
+                "detail": "No AI_GATEWAY_API_KEY (or HERMES_VERCEL_API_KEY) in this profile's .env"}
 
     def _call() -> dict:
         import httpx

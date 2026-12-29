@@ -11,9 +11,10 @@ The page shows *Used this cycle*, *Projected at reset*, *Cycle elapsed* and *5-h
 
 ## What it reads
 
-One call: `GET https://ai-gateway.vercel.sh/v1/credits` with `Authorization: Bearer $HERMES_VERCEL_API_KEY`.
+One call: `GET https://ai-gateway.vercel.sh/v1/credits` with `Authorization: Bearer $AI_GATEWAY_API_KEY`.
 
 - `used_pct = total_used / token_pass.granted * 100` — matches the Token Pass figure on the Vercel dashboard. (`token_pass.remaining` is not used as the meter: it carries an offset against `total_used` and can disagree with the dashboard by a wide margin.)
+- `token_pass.granted` is what the live API returns; Vercel's REST API docs don't list it, so when it is absent the monthly grant is derived from the documented `token_pass.window.limit` (= 20% of the monthly grant → `limit × 5`).
 - `cycle_start` = `resets_at` minus one calendar month; `elapsed_pct` = share of that span passed.
 - `projected_pct = used_pct / elapsed_fraction` — a straight-line forecast at the cycle-average pace. With ≥2 samples ≥6 h apart, `recent.projected_pct` adds a burn-rate forecast from the daily change.
 - `window` = the 5-hour Token Pass window (`used` / `limit`).
@@ -25,10 +26,10 @@ hermes plugins install smhc/hermes-vercel-token-pass
 hermes plugins enable vercel-token-pass
 ```
 
-The installer prompts for any missing `requires_env` value; put the Vercel key in the profile's `.env`:
+The installer prompts for the missing `requires_env` value — the key the Hermes `ai-gateway` provider already uses (`AI_GATEWAY_API_KEY`). If you set the older alias `HERMES_VERCEL_API_KEY` instead, the plugin reads that too.
 
 ```
-HERMES_VERCEL_API_KEY=...
+AI_GATEWAY_API_KEY=...
 ```
 
 Create one at **Vercel → AI Gateway → API Keys** — any key on the team that owns the Token Pass works (a Token Pass–scoped key is fine).
@@ -50,9 +51,9 @@ vercel-token-pass/
 
 ## Data and disclosure
 
-- **Network:** `GET https://ai-gateway.vercel.sh/v1/credits` (Authorization: Bearer `HERMES_VERCEL_API_KEY`) — the only outbound call.
+- **Network:** `GET https://ai-gateway.vercel.sh/v1/credits` (Authorization: Bearer `AI_GATEWAY_API_KEY`) — the only outbound call.
 - **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, total_used_usd]` samples, appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection.
-- **Credentials:** read server-side via `agent.secret_scope.get_secret("HERMES_VERCEL_API_KEY")`; the key never reaches the browser.
+- **Credentials:** read server-side via `agent.secret_scope.get_secret("AI_GATEWAY_API_KEY")` (falling back to `HERMES_VERCEL_API_KEY`); the key never reaches the browser.
 - No telemetry, no background processes, no shell commands, no other network calls.
 
 ## Notes

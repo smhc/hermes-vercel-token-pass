@@ -6,8 +6,8 @@
  * Page: numbers, projection chart, 5-hour window.
  *
  * Data comes from the plugin's Python half (`/api/plugins/vercel-token-pass/usage`),
- * which reads HERMES_VERCEL_API_KEY through the profile secret scope and calls
- * https://ai-gateway.vercel.sh/v1/credits.
+ * which reads AI_GATEWAY_API_KEY (fallback: HERMES_VERCEL_API_KEY) through the
+ * profile secret scope and calls https://ai-gateway.vercel.sh/v1/credits.
  */
 import {
   cn, haptic, host, queryClient, Tip, useQuery,
@@ -50,7 +50,7 @@ function useUsage() {
 
 function describe(err) {
   const m = String((err && err.message) || '')
-  if (m === 'no-key') return { label: 'VTP: no key', tip: "No HERMES_VERCEL_API_KEY in this profile's .env" }
+  if (m === 'no-key') return { label: 'VTP: no key', tip: "No AI_GATEWAY_API_KEY in this profile's .env" }
   if (m === 'bad-key') return { label: 'VTP: bad key', tip: 'Vercel rejected the API key (401/403)' }
   if (m === 'no-token-pass') return { label: 'VTP: no pass', tip: (err && err.detail) || 'This team has no active Token Pass' }
   if (m === 'offline' || m === 'Failed to fetch' || m === 'NetworkError when attempting to fetch resource.')
