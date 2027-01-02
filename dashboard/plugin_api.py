@@ -8,13 +8,14 @@ uses).
 
 Which number is "used": the Vercel Token Pass tab's monthly allowance % counts
 only Token Pass allowance spend. total_used also includes pay-as-you-go AI
-Gateway Credits spend (for example the $5/month free-tier credit), so subtract
-that wallet spend: used = total_used - credit_spend, where credit_spend is
-5 - balance while the balance sits inside the free $5 grant. Purchased-credit
-teams (balance above $5) have no readable grant in /v1/credits, so no wallet
-adjustment is applied. token_pass.remaining is NOT the monthly meter: it can
-lag total_used by a ledger offset and disagree with the dashboard by a wide
-margin.
+Gateway Credits spend, so subtract that wallet spend: used = total_used -
+credit_spend. /v1/credits reports only the wallet's remaining `balance`, never
+the credits granted to the team, so the plugin keeps a small local ledger
+(credit_ledger.json): the first balance seen seeds the grant, later balance
+increases are folded in as added credits (manual top-ups or renewals), and a
+new token_pass.resets_at starts a fresh ledger. token_pass.remaining is NOT
+the monthly meter: it can lag total_used by a ledger offset and disagree with
+the dashboard by a wide margin.
 The REST API docs do not list `granted`: when it is absent the monthly
 grant is derived from token_pass.window.limit (documented as 20% of the
 monthly grant → limit * 5).
@@ -42,11 +43,7 @@ BASE = "https://ai-gateway.vercel.sh/v1/credits"
 PLUGIN_ID = "vercel-token-pass"
 SAMPLE_EVERY_S = 600
 SAMPLE_KEEP = 3000
-# AI Gateway free tier: $5/month included credit. total_used counts Token Pass
-# allowance spend plus this wallet's spend; the Token Pass dashboard tab only
-# counts the allowance. While balance stays inside the $5 grant, wallet spend
-# is 5 - balance.
-FREE_CREDITS_USD = 5.0
+CREDIT_LEDGER_FILE = "credit_ledger.json"
 router = APIRouter()
 
 
@@ -100,18 +97,55 @@ def _num(value):
         return None
 
 
-def _gateway_credit_spend(balance: float | None) -> float:
-    """AI Gateway Credits spent from the free tier's $5/month grant.
+def _credit_grant_usd(resets_at, balance: float | None, granted: float | None = None,
+                      has_window: bool = False) -> float | None:
+    """Track the AI Gateway Credits grant for the current Token Pass cycle.
 
-    total_used includes both Token Pass allowance spend and AI Gateway Credits
-    wallet spend; the Token Pass dashboard tab's monthly % excludes the wallet.
-    The free tier's monthly credit is $5, so while the balance sits inside that
-    grant the wallet spend is 5 - balance. A purchased-credit balance (above
-    $5) or a missing balance yields no adjustment.
+    /v1/credits exposes only the wallet's remaining `balance`, not how many
+    credits the team has been granted or bought. Keep a tiny per-install
+    ledger so the wallet spend can be derived without assuming a fixed grant:
+
+    - a fresh ledger seeds from `token_pass.granted` on the $5 Token Pass tier
+      (its 5-hour window is present) while `balance` is inside it, otherwise
+      from the balance on hand;
+    - a later balance increase is added credit (manual top-up or renewed
+      grant): raise the grant by the same delta;
+    - a balance decrease is spend: the grant stays put;
+    - a new token_pass.resets_at starts a fresh ledger.
     """
-    if balance is None or balance < 0 or balance > FREE_CREDITS_USD:
-        return 0.0
-    return FREE_CREDITS_USD - balance
+    if balance is None:
+        return None
+    path = _data_dir() / CREDIT_LEDGER_FILE
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+    except Exception:
+        state = {}
+
+    grant = _num(state.get("grant_usd"))
+    last = _num(state.get("balance_usd"))
+    if state.get("resets_at") != resets_at or grant is None:
+        grant = float(balance)
+        if has_window and granted is not None and balance <= granted:
+            grant = float(granted)
+    elif last is not None and balance > last + 1e-9:
+        grant += balance - last
+    if balance > grant:
+        grant = float(balance)
+
+    try:
+        path.write_text(
+            json.dumps({
+                "resets_at": resets_at,
+                "grant_usd": round(grant, 6),
+                "balance_usd": round(balance, 6),
+            }),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+    return grant
 
 
 def _samples(now_ts: float, used_usd: float) -> list:
@@ -132,7 +166,8 @@ def _samples(now_ts: float, used_usd: float) -> list:
     return data
 
 
-def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None = None) -> dict:
+def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None = None,
+                  credit_grant: float | None = None) -> dict:
     """Compute the widget payload from a /v1/credits response body."""
     now = now or dt.datetime.now(dt.timezone.utc)
     tp = d.get("token_pass")
@@ -149,7 +184,10 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
     if not granted or used is None:
         return {"ok": False, "error": "no-data", "detail": "unexpected /v1/credits response"}
     total_used = used
-    credit_spend = _gateway_credit_spend(_num(d.get("balance")))
+    balance = _num(d.get("balance"))
+    credit_spend = 0.0
+    if credit_grant is not None and balance is not None and credit_grant >= balance:
+        credit_spend = max(0.0, credit_grant - balance)
     used = max(0.0, total_used - credit_spend)
 
     used_pct = max(0.0, min(100.0, used / granted * 100.0))
@@ -162,6 +200,8 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
         "credit_spend_usd": round(credit_spend, 4),
         "resets_at": tp.get("resets_at"),
     }
+    if credit_grant is not None:
+        out["credit_grant_usd"] = round(credit_grant, 4)
 
     resets = _iso_to_dt(tp.get("resets_at"))
     days_left = None
@@ -236,7 +276,22 @@ async def usage() -> dict:
 
     raw = res.get("raw") or {}
     now = dt.datetime.now(dt.timezone.utc)
-    out = build_payload(raw, now)
+    tp = raw.get("token_pass") if isinstance(raw.get("token_pass"), dict) else {}
+    win = tp.get("window") if isinstance(tp.get("window"), dict) else {}
+    tp_granted = _num(tp.get("granted"))
+    if not tp_granted:
+        w_limit = _num(win.get("limit"))
+        tp_granted = w_limit * 5 if w_limit else None
+    try:
+        credit_grant = _credit_grant_usd(
+            tp.get("resets_at"),
+            _num(raw.get("balance")),
+            granted=tp_granted,
+            has_window=_num(win.get("limit")) is not None,
+        )
+    except Exception:
+        credit_grant = None
+    out = build_payload(raw, now, credit_grant=credit_grant)
     if out.get("ok"):
         try:
             out["samples"] = _samples(now.timestamp(), out["used_usd"])

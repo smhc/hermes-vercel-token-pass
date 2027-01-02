@@ -13,7 +13,7 @@ The page shows *Used this cycle*, *Projected at reset*, *Cycle elapsed* and *5-h
 
 One call: `GET https://ai-gateway.vercel.sh/v1/credits` with `Authorization: Bearer $AI_GATEWAY_API_KEY`.
 
-- `used_pct = (total_used − AI Gateway Credits spend) / token_pass.granted * 100` — matches the Token Pass figure on the Vercel dashboard. `total_used` counts **all** AI Gateway credit consumption, including the pay-as-you-go AI Gateway Credits wallet; the Token Pass tab's monthly allowance only counts Token Pass spend. On the free tier the monthly AI Gateway credit is $5, so while `balance` sits inside that grant the wallet spend is `5 − balance`. (Purchased-credit teams — `balance` above $5 — have no readable grant in `/v1/credits`, so the wallet deduction is skipped.)
+- `used_pct = (total_used − AI Gateway Credits spend) / token_pass.granted * 100` — matches the Token Pass figure on the Vercel dashboard. `total_used` counts **all** AI Gateway credit consumption, including the pay-as-you-go AI Gateway Credits wallet; the Token Pass tab's monthly allowance only counts Token Pass spend. `/v1/credits` reports only the wallet's remaining `balance`, not the credits granted or bought, so the plugin keeps a small local ledger (`credit_ledger.json`): the first balance seen seeds the grant, later balance increases are folded in as added credit (manual top-ups or a renewed grant), and a new `token_pass.resets_at` starts a fresh ledger.
 - `token_pass.remaining` is not used as the meter: it can lag `total_used` by a ledger offset and disagree with the dashboard by a wide margin.
 - `token_pass.granted` is what the live API returns; Vercel's REST API docs don't list it, so when it is absent the monthly grant is derived from the documented `token_pass.window.limit` (= 20% of the monthly grant → `limit × 5`).
 - `cycle_start` = `resets_at` minus one calendar month; `elapsed_pct` = share of that span passed.
@@ -53,13 +53,14 @@ vercel-token-pass/
 ## Data and disclosure
 
 - **Network:** `GET https://ai-gateway.vercel.sh/v1/credits` (Authorization: Bearer `AI_GATEWAY_API_KEY`) — the only outbound call.
-- **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, used_usd]` samples (Token Pass allowance used), appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection.
+- **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, used_usd]` samples (Token Pass allowance used), appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection; `plugin-data/vercel-token-pass/credit_ledger.json` — `resets_at`, `grant_usd`, `balance_usd` for the AI Gateway Credits wallet, updated on each fetch.
 - **Credentials:** read server-side via `agent.secret_scope.get_secret("AI_GATEWAY_API_KEY")`; the key never reaches the browser.
 - No telemetry, no background processes, no shell commands, no other network calls.
 
 ## Notes
 
 - Cycle boundary is computed as `resets_at − 1 calendar month`, assuming `total_used` resets with the cycle.
+- The wallet's grant is learned from `balance` changes (seeded from `token_pass.granted` on the $5 tier while the balance is inside it, else the first balance seen); credits already spent before the very first run can't be inferred from `/v1/credits`, and an increase is assumed to be added credit.
 - The projection is a forecast at the current pace, not a guarantee.
 
 ## License
