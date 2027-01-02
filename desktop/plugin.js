@@ -68,9 +68,13 @@ function usageTip(d) {
   return `Vercel Token Pass · ${bits.join(' · ')}`
 }
 
+// The Vercel Token Pass tab truncates its percentages (20.9% renders as
+// "20% used"), so floor the chip's used figure to match it.
+const pctFloor = v => (typeof v === 'number' && isFinite(v) ? Math.floor(v) : '—')
+
 function chipLabel(d) {
-  if (typeof d.projected_pct === 'number') return `VTP ${num0(d.used_pct)}% → ${num0(d.projected_pct)}%`
-  return `VTP ${num0(d.used_pct)}%`
+  if (typeof d.projected_pct === 'number') return `VTP ${pctFloor(d.used_pct)}% → ${num0(d.projected_pct)}%`
+  return `VTP ${pctFloor(d.used_pct)}%`
 }
 
 function Chip() {
@@ -203,12 +207,12 @@ function Page() {
     jsxs('section', { className: 'space-y-2', children: [
       jsx('h2', { className: 'text-sm font-medium', children: 'Cycle usage → projection' }),
       jsx(ProjectionChart, { d }),
-      jsx('p', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Solid: measured % of the $5 monthly grant (used = total_used / granted — the figure Vercel’s Token Pass tab shows). Dashed: straight-line projection from the cycle start to the reset. Dotted vertical: now.' }),
+      jsx('p', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Solid: measured % of the monthly grant (used = total_used minus AI Gateway Credits spend, over granted — the figure Vercel’s Token Pass tab shows). Dashed: straight-line projection from the cycle start to the reset. Dotted vertical: now.' }),
     ] }),
     d.recent
       ? jsx('p', { className: 'text-xs text-(--ui-text-tertiary)', children: `Recent pace: ${money(d.recent.daily_used_usd, 3)}/day over ${num1(d.recent.hours)} h → ${num1(d.recent.projected_pct)}% projected at reset.` })
       : null,
-    jsx('p', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Cycle = reset date minus one calendar month (22 Dec 08:00 UTC → 22 Jan 08:00 UTC). The first version assumes total_used resets with the cycle.' }),
+    jsx('p', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Cycle = reset date minus one calendar month (22 Dec 08:00 UTC → 22 Jan 08:00 UTC).' }),
   ] })
 }
 

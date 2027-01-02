@@ -6,10 +6,15 @@ adds the monthly percentage plus a linear projection to the reset date.
 The key is AI_GATEWAY_API_KEY (the variable the Hermes ai-gateway provider
 uses).
 
-Which number is "used": total_used / token_pass.granted — the figure
-Vercel's Token Pass tab shows. token_pass.remaining is NOT the monthly
-meter: it carries an offset against total_used and can disagree with the
-dashboard by a wide margin (seen: dashboard 5%, remaining implied under 1%).
+Which number is "used": the Vercel Token Pass tab's monthly allowance % counts
+only Token Pass allowance spend. total_used also includes pay-as-you-go AI
+Gateway Credits spend (for example the $5/month free-tier credit), so subtract
+that wallet spend: used = total_used - credit_spend, where credit_spend is
+5 - balance while the balance sits inside the free $5 grant. Purchased-credit
+teams (balance above $5) have no readable grant in /v1/credits, so no wallet
+adjustment is applied. token_pass.remaining is NOT the monthly meter: it can
+lag total_used by a ledger offset and disagree with the dashboard by a wide
+margin.
 The REST API docs do not list `granted`: when it is absent the monthly
 grant is derived from token_pass.window.limit (documented as 20% of the
 monthly grant → limit * 5).
@@ -37,6 +42,11 @@ BASE = "https://ai-gateway.vercel.sh/v1/credits"
 PLUGIN_ID = "vercel-token-pass"
 SAMPLE_EVERY_S = 600
 SAMPLE_KEEP = 3000
+# AI Gateway free tier: $5/month included credit. total_used counts Token Pass
+# allowance spend plus this wallet's spend; the Token Pass dashboard tab only
+# counts the allowance. While balance stays inside the $5 grant, wallet spend
+# is 5 - balance.
+FREE_CREDITS_USD = 5.0
 router = APIRouter()
 
 
@@ -90,6 +100,20 @@ def _num(value):
         return None
 
 
+def _gateway_credit_spend(balance: float | None) -> float:
+    """AI Gateway Credits spent from the free tier's $5/month grant.
+
+    total_used includes both Token Pass allowance spend and AI Gateway Credits
+    wallet spend; the Token Pass dashboard tab's monthly % excludes the wallet.
+    The free tier's monthly credit is $5, so while the balance sits inside that
+    grant the wallet spend is 5 - balance. A purchased-credit balance (above
+    $5) or a missing balance yields no adjustment.
+    """
+    if balance is None or balance < 0 or balance > FREE_CREDITS_USD:
+        return 0.0
+    return FREE_CREDITS_USD - balance
+
+
 def _samples(now_ts: float, used_usd: float) -> list:
     path = _data_dir() / "samples.json"
     try:
@@ -124,6 +148,9 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
     used = _num(d.get("total_used"))
     if not granted or used is None:
         return {"ok": False, "error": "no-data", "detail": "unexpected /v1/credits response"}
+    total_used = used
+    credit_spend = _gateway_credit_spend(_num(d.get("balance")))
+    used = max(0.0, total_used - credit_spend)
 
     used_pct = max(0.0, min(100.0, used / granted * 100.0))
     out: dict = {
@@ -131,6 +158,8 @@ def build_payload(d: dict, now: dt.datetime | None = None, samples: list | None 
         "used_usd": round(used, 4),
         "granted_usd": granted,
         "used_pct": round(used_pct, 2),
+        "total_used_usd": round(total_used, 4),
+        "credit_spend_usd": round(credit_spend, 4),
         "resets_at": tp.get("resets_at"),
     }
 

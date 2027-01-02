@@ -13,7 +13,8 @@ The page shows *Used this cycle*, *Projected at reset*, *Cycle elapsed* and *5-h
 
 One call: `GET https://ai-gateway.vercel.sh/v1/credits` with `Authorization: Bearer $AI_GATEWAY_API_KEY`.
 
-- `used_pct = total_used / token_pass.granted * 100` — matches the Token Pass figure on the Vercel dashboard. (`token_pass.remaining` is not used as the meter: it carries an offset against `total_used` and can disagree with the dashboard by a wide margin.)
+- `used_pct = (total_used − AI Gateway Credits spend) / token_pass.granted * 100` — matches the Token Pass figure on the Vercel dashboard. `total_used` counts **all** AI Gateway credit consumption, including the pay-as-you-go AI Gateway Credits wallet; the Token Pass tab's monthly allowance only counts Token Pass spend. On the free tier the monthly AI Gateway credit is $5, so while `balance` sits inside that grant the wallet spend is `5 − balance`. (Purchased-credit teams — `balance` above $5 — have no readable grant in `/v1/credits`, so the wallet deduction is skipped.)
+- `token_pass.remaining` is not used as the meter: it can lag `total_used` by a ledger offset and disagree with the dashboard by a wide margin.
 - `token_pass.granted` is what the live API returns; Vercel's REST API docs don't list it, so when it is absent the monthly grant is derived from the documented `token_pass.window.limit` (= 20% of the monthly grant → `limit × 5`).
 - `cycle_start` = `resets_at` minus one calendar month; `elapsed_pct` = share of that span passed.
 - `projected_pct = used_pct / elapsed_fraction` — a straight-line forecast at the cycle-average pace. With ≥2 samples ≥6 h apart, `recent.projected_pct` adds a burn-rate forecast from the daily change.
@@ -52,7 +53,7 @@ vercel-token-pass/
 ## Data and disclosure
 
 - **Network:** `GET https://ai-gateway.vercel.sh/v1/credits` (Authorization: Bearer `AI_GATEWAY_API_KEY`) — the only outbound call.
-- **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, total_used_usd]` samples, appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection.
+- **Local files:** `plugin-data/vercel-token-pass/samples.json` — rolling `[epoch_s, used_usd]` samples (Token Pass allowance used), appended at most every 10 minutes (last 3000 kept), used for the recent-burn projection.
 - **Credentials:** read server-side via `agent.secret_scope.get_secret("AI_GATEWAY_API_KEY")`; the key never reaches the browser.
 - No telemetry, no background processes, no shell commands, no other network calls.
 
